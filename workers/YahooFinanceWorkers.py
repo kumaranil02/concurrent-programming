@@ -4,6 +4,7 @@ from lxml import html
 import requests
 import random
 import time
+from queue import Empty
 
 
 
@@ -11,16 +12,28 @@ class YahooFinancePriceScheduler(threading.Thread):
     def __init__(self, input_queue ,**kwargs):
         super(YahooFinancePriceScheduler,self).__init__()
         self._input_queue = input_queue
+        self._output_queue = kwargs.get("output_queue")
         self.start()
 
     def run(self):
         
         while True:
-            val = self._input_queue.get()
+            try:
+                val = self._input_queue.get(timeout=10)
+            except Empty:
+                print("No more items in the queue, exiting YahooFinancePriceScheduler thread.")
+                break
             if val == "DONE":
+                if self._output_queue is not None:
+                    self._output_queue.put("DONE")
                 break
             YahooFinancePriceworker = YahooFinanceWorker(val)
             price = YahooFinancePriceworker.get_price()
+            if price is None:
+                continue
+            if self._output_queue is not None:
+                output_values = (val, price, time.time())
+                self._output_queue.put(output_values)
             print(price)
             time.sleep(random.random())
 
@@ -32,13 +45,20 @@ class YahooFinanceWorker():
         self._url = f"{base_url}/{self._symbol}"
 
     def get_price(self):
-        
         headers = {
-            "User-Agent": "Mozilla/5.0"
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
         }
-        r = requests.get(self._url, headers=headers)
-    
-        data = r.json()
-
-        price = data['chart']['result'][0]['meta']['regularMarketPrice']
-        return price
+        try:
+            r = requests.get(self._url, headers=headers, timeout=10)
+            if not r.text.strip():
+                print(f"Empty response for {self._symbol}")
+                return None
+            data = r.json()
+            result = data.get('chart', {}).get('result')
+            if not result:
+                print(f"No result for {self._symbol}")
+                return None
+            return result[0]['meta'].get('regularMarketPrice')
+        except Exception as e:
+            print(f"Error fetching {self._symbol}: {e}")
+            return None
