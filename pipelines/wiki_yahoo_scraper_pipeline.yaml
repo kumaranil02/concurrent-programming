@@ -1,0 +1,33 @@
+queues:
+  - name: SymbolQueue
+    description: contains symbols to be scraped from yahoo finance
+
+  - name: PostgresUploading
+    description: contains data that needs to be uploaded to postgres
+
+workers:
+  - name: WikiWorker
+    description: Scrapes Wikipedia S&P 500 page and yields symbols
+    location: workers.WikiWorker
+    class: WikiWorkerMasterScheduler
+    instance: 1
+    input_values:
+      - 'https://en.wikipedia.org/wiki/List_of_S%26P_500_companies'
+    output_queues:
+      - SymbolQueue
+
+  - name: YahooFinanceWorker
+    description: Fetches price data for a stock symbol from Yahoo Finance API
+    location: workers.YahooFinanceWorkers
+    class: YahooFinancePriceScheduler
+    instances: 5
+    input_queue: SymbolQueue
+    output_queues:
+      - PostgresUploading
+
+  - name: PostgresWorker
+    description: Takes stock data and saves to postgres
+    location: workers.PostgresWorker
+    class: PostgresMasterScheduler
+    instances: 6
+    input_queue: PostgresUploading

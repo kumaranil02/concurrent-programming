@@ -1,59 +1,59 @@
 import time
-from workers.wikiworker import WikiWorker
-from workers.YahooFinanceWorkers import YahooFinancePriceScheduler
+import os
 from multiprocessing import Queue
 
-from workers.PostgressWorker import PostgressMasterScheduler
+from workers.wikiworker import WikiWorker
+from workers.YahooFinanceWorkers import YahooFinancePriceScheduler
+from workers.PostgresWorker import PostgresMasterScheduler
 
 
-
-def main():
-
+def run_direct():
+    """Direct mode: manually wire up queues and workers."""
     symbol_queue = Queue()
-    postgress_queue = Queue()
-
+    postgres_queue = Queue()
     calculate_start_time = time.time()
 
+    num_yahoo_workers = 10
+    yahoo_threads = [YahooFinancePriceScheduler(symbol_queue, output_queue=postgres_queue)
+                     for _ in range(num_yahoo_workers)]
+
+    num_postgres_workers = 10
+    postgres_threads = [PostgresMasterScheduler(postgres_queue)
+                        for _ in range(num_postgres_workers)]
+
     wikiWorker = WikiWorker()
-
-    yahoo_finance_price_scheduler_threads = []
-    num_yahoo_finance_price_scheduler_threads = 10
-
-    for i in range(num_yahoo_finance_price_scheduler_threads):
-        YahooFinancePriceScheduler_ = YahooFinancePriceScheduler(symbol_queue,output_queue=postgress_queue)
-        yahoo_finance_price_scheduler_threads.append(YahooFinancePriceScheduler_)
-    
-    
-    postgress_scheduler_threads = []
-    num_postgress_scheduler_threads = 10
-
-    for i in range(num_postgress_scheduler_threads):
-        PostgressMasterScheduler_ = PostgressMasterScheduler(postgress_queue)
-        postgress_scheduler_threads.append(PostgressMasterScheduler_)
-
-    symbol_counter = 0
     for symbol in wikiWorker.get_sp_500_companies():
         symbol_queue.put(symbol)
-        symbol_counter += 1
-        if symbol_counter > 200:
-            break
-    
-    for i in range(len(yahoo_finance_price_scheduler_threads)):
+
+    for _ in yahoo_threads:
         symbol_queue.put("DONE")
 
-    
-    for i in range(len(yahoo_finance_price_scheduler_threads)):
-        yahoo_finance_price_scheduler_threads[i].join()
+    for t in yahoo_threads:
+        t.join()
 
-    for i in range(len(postgress_scheduler_threads)):
-        postgress_queue.put("DONE")
+    for _ in postgres_threads:
+        postgres_queue.put("DONE")
 
-    for i in range(len(postgress_scheduler_threads)):
-        postgress_scheduler_threads[i].join()
+    for t in postgres_threads:
+        t.join()
 
-    print(f"total time took : {time.time() - calculate_start_time:.2f} seconds")
+    print(f"Total time took: {time.time() - calculate_start_time:.2f} seconds")
+
+
+def run_pipeline():
+    """YAML pipeline mode: driven by pipelines/wiki_yahoo_scraper_pipeline.yaml"""
+    from yaml_reader import YamlPipelineExecutor
+    pipeline_location = os.environ.get('PIPELINE_LOCATION', 'pipelines/wiki_yahoo_scraper_pipeline.yaml')
+    start = time.time()
+    executor = YamlPipelineExecutor(pipeline_location=pipeline_location)
+    executor.start()
+    executor.join()
+    print(f"Pipeline finished in: {round(time.time() - start, 1)}s")
 
 
 if __name__ == "__main__":
-    main()
-    
+    mode = os.environ.get('RUN_MODE', 'direct')  # set RUN_MODE=pipeline to use YAML pipeline
+    if mode == 'pipeline':
+        run_pipeline()
+    else:
+        run_direct()

@@ -9,10 +9,13 @@ from queue import Empty
 
 
 class YahooFinancePriceScheduler(threading.Thread):
-    def __init__(self, input_queue ,**kwargs):
+    def __init__(self, input_queue,output_queue ,**kwargs):
         super(YahooFinancePriceScheduler,self).__init__()
         self._input_queue = input_queue
-        self._output_queue = kwargs.get("output_queue")
+        temp_queue = output_queue
+        if type(temp_queue) != list:
+            temp_queue = [temp_queue]
+        self._output_queue = temp_queue
         self.start()
 
     def run(self):
@@ -24,17 +27,19 @@ class YahooFinancePriceScheduler(threading.Thread):
                 print("No more items in the queue, exiting YahooFinancePriceScheduler thread.")
                 break
             if val == "DONE":
-                if self._output_queue is not None:
-                    self._output_queue.put("DONE")
+                for output_queue in self._output_queue:
+                    output_queue.put("DONE")
                 break
             YahooFinancePriceworker = YahooFinanceWorker(val)
             price = YahooFinancePriceworker.get_price()
-            if price is None:
-                continue
-            if self._output_queue is not None:
-                output_values = (val, price, time.time())
-                self._output_queue.put(output_values)
-            print(price)
+            for output_queue in self._output_queue:
+                output_queue.put((val, price, time.time()))
+            # if price is None:
+            #     continue
+            # if self._output_queue is not None:
+            #     output_values = (val, price, time.time())
+            #     self._output_queue.put(output_values)
+            # print(price)
             time.sleep(random.random())
 
 
